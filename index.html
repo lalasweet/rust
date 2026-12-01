@@ -9054,22 +9054,24 @@ body, button, input { -webkit-font-smoothing: none; -moz-osx-font-smoothing: gra
   }
   function fadeTo(v, sec) { const ac = sfx.ctx; if (!BGM.gain || !ac) return; const g = BGM.gain.gain; g.cancelScheduledValues(ac.currentTime); g.setValueAtTime(g.value, ac.currentTime); g.linearRampToValueAtTime(v, ac.currentTime + sec); }
   function playSong(id) {
-    if (BGM.cur === id) return;
+    if (BGM.cur === id && BGM.pending === undefined) return;
+    if (BGM.pending === id) return;              // a switch to this song is already on its way
     const ac = sfx.ctx; if (!ac) { BGM.want = id; return; }
+    BGM.pending = id;
     bgmOut();
     fadeTo(0, 0.6);
     clearTimeout(BGM._sw);
     BGM._sw = setTimeout(() => {
       if (BGM.audio) { BGM.audio.pause(); BGM.audio = null; }
-      BGM.cur = id; BGM.step = 0; BGM.next = ac.currentTime + 0.05;
+      BGM.cur = id; BGM.pending = undefined; BGM.step = 0; BGM.next = ac.currentTime + 0.05;
       if (id && BGM.files[id]) { const a = new Audio(BGM.files[id]); a.loop = true; a.volume = SETTINGS.bgmVol; a.play().catch(() => {}); BGM.audio = a; return; }
-      if (id) fadeTo(SETTINGS.bgmVol * 0.9, 1.2);
+      if (id) fadeTo(SETTINGS.bgmVol * 1.35, 1.2);
     }, BGM.cur ? 650 : 0);
   }
   function songForScene() {
     const s = state.scene;
     if (s === 'CUTSCENE') return CUT.id === 'prologue' ? 'title' : null;
-    if (s === 'TITLE' || s === 'INTRO') return 'title';
+    if (s === 'TITLE') return 'title';
     if (s === 'ENDING') return 'ending';
     if (s === 'EXPLORE' || s === 'NIGHT') return 'night';
     if (state.day >= 12 || (state.day === 7 && s === 'DAY_END')) return 'tension';
@@ -9086,10 +9088,11 @@ body, button, input { -webkit-font-smoothing: none; -moz-osx-font-smoothing: gra
   window.addEventListener('pointerdown', () => { sfx.init(); }, { capture: true });
   window.addEventListener('keydown', () => { sfx.init(); }, { capture: true });
   window.__bgm = {
-    setVol: (v) => { if (BGM.audio) BGM.audio.volume = v; if (BGM.cur && !BGM.audio) fadeTo(v * 0.9, 0.3); if (v === 0) playSong(null); },
+    setVol: (v) => { if (BGM.audio) BGM.audio.volume = v; if (BGM.cur && !BGM.audio) fadeTo(v * 1.35, 0.3); if (v === 0) playSong(null); },
     // later: window.__bgm.useFile('workshop', 'data:audio/mpeg;base64,...') swaps a loop for a recorded track (e.g. from Suno)
     useFile: (id, url) => { BGM.files[id] = url; if (BGM.cur === id) { BGM.cur = null; playSong(id); } },
-    songs: Object.keys(SONGS)
+    songs: Object.keys(SONGS),
+    get current() { return BGM.cur; }
   };
   // offline render (used for previews/tests): returns Float32Array samples
   window.__bgm.render = async (id, secs = 20) => {
@@ -9569,6 +9572,82 @@ body, button, input { -webkit-font-smoothing: none; -moz-osx-font-smoothing: gra
     g.fillStyle = 'rgba(20,10,10,0.4)'; g.fillRect(54, 126, 30, 2); g.drawImage(P.gramophone, 50, 98);        // gramophone on the counter
     return c;
   };
+
+  // =========================================================================
+  // 46. AUDIO POLISH — iPhone unlock (plays through the silent switch), UI / dialogue / pickup sounds
+  // =========================================================================
+  (() => {
+    // a tiny silent WAV, looped through an <audio> element, moves iOS into the "playback" audio session
+    function silentWav() {
+      const n = 800, buf = new Uint8Array(44 + n * 2), dv = new DataView(buf.buffer);
+      const w = (o, s) => { for (let i = 0; i < s.length; i++) buf[o + i] = s.charCodeAt(i); };
+      w(0, 'RIFF'); dv.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+      dv.setUint32(24, 8000, true); dv.setUint32(28, 16000, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); w(36, 'data'); dv.setUint32(40, n * 2, true);
+      let s = ''; for (let i = 0; i < buf.length; i++) s += String.fromCharCode(buf[i]);
+      return 'data:audio/wav;base64,' + btoa(s);
+    }
+    let unlocked = false, keepAlive = null;
+    function unlock() {
+      try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* ignore */ }
+      sfx.init();
+      const ac = sfx.ctx; if (!ac) return;
+      if (!unlocked) {
+        try { const b = ac.createBuffer(1, 1, 22050), src = ac.createBufferSource(); src.buffer = b; src.connect(ac.destination); src.start(0); } catch (e) { /* ignore */ }
+        try { keepAlive = new Audio(silentWav()); keepAlive.loop = true; keepAlive.setAttribute('playsinline', ''); keepAlive.volume = 0.01; keepAlive.play().catch(() => {}); } catch (e) { /* ignore */ }
+        unlocked = true;
+      }
+      if (ac.state !== 'running') ac.resume();
+    }
+    for (const ev of ['pointerdown', 'touchend', 'keydown']) window.addEventListener(ev, unlock, { capture: true, passive: true });
+    document.addEventListener('visibilitychange', () => {
+      if (!sfx.ctx) return;
+      if (document.hidden) { sfx.ctx.suspend && sfx.ctx.suspend(); if (keepAlive) keepAlive.pause(); }
+      else { sfx.ctx.resume(); if (keepAlive) keepAlive.play().catch(() => {}); }
+    });
+  })();
+
+  // ---- new little sounds --------------------------------------------------------------------------------------------
+  Object.assign(sfx, {
+    playUi() { this.tone(660, 0.03, 'square', 0.025); this.tone(990, 0.025, 'square', 0.018, null, 0.025); },
+    playPage() { this.noise(0.06, 2400, 'highpass', 0.025); this.tone(420, 0.04, 'triangle', 0.02, 360); },
+    playCoin() { this.tone(1046, 0.05, 'square', 0.03); this.tone(1568, 0.09, 'square', 0.03, null, 0.05); },
+    playSpend() { this.tone(523, 0.05, 'triangle', 0.03, 392); },
+    playMat() { this.tone(1318, 0.12, 'triangle', 0.045); this.tone(1976, 0.16, 'sine', 0.025, null, 0.04); },
+    playStep() { this.noise(0.035, 600, 'lowpass', 0.035); },
+  });
+  // button clicks anywhere in the UI
+  document.addEventListener('click', (e) => {
+    const b = e.target && e.target.closest && e.target.closest('button');
+    if (b && !b.disabled) sfx.playUi();
+  }, true);
+  // dialogue: a soft page flip when a line is advanced
+  const _advanceDialogueA = advanceDialogue;
+  advanceDialogue = function () { // eslint-disable-line no-func-assign
+    const line = state.dlg.active && state.dlg.queue[state.dlg.index];
+    const finishedTyping = line && state.dlg.charIndex >= line.text.length;
+    _advanceDialogueA();
+    if (finishedTyping) sfx.playPage();
+  };
+  // scrap / material pickups (watched on the HUD so every source is covered)
+  let _lastScrap = null, _lastMats = null;
+  const _updateHUDA = updateHUD;
+  updateHUD = function () { // eslint-disable-line no-func-assign
+    _updateHUDA();
+    const m = state.mats ? (state.mats.brass || 0) + (state.mats.copper || 0) + (state.mats.glass || 0) : 0;
+    const live = !['TITLE', 'INTRO', 'CUTSCENE'].includes(state.scene);
+    if (live && _lastScrap !== null && Math.abs(state.scrap - _lastScrap) < 400) {
+      if (state.scrap > _lastScrap) sfx.playCoin(); else if (state.scrap < _lastScrap && state.scene !== 'DAY_END') sfx.playSpend();
+      if (m > _lastMats) setTimeout(() => sfx.playMat(), 60);
+    }
+    _lastScrap = state.scrap; _lastMats = m;
+  };
+  // night exploration footsteps
+  let _stepT = 0, _lastExX = null;
+  setInterval(() => {
+    if (state.scene !== 'EXPLORE' || !state.ex) { _lastExX = null; return; }
+    const x = state.ex.x; if (_lastExX !== null && Math.abs(x - _lastExX) > 0.5) { _stepT += 1; if (_stepT % 3 === 0) sfx.playStep(); }
+    _lastExX = x;
+  }, 90);
 
   // =========================================================================
   // 11. WORKBENCH DISPATCH (DAY 1-2 legacy handlers live above)
