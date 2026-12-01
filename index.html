@@ -9650,6 +9650,78 @@ body, button, input { -webkit-font-smoothing: none; -moz-osx-font-smoothing: gra
   }, 90);
 
   // =========================================================================
+  // 47. DOOR SWING — the shop door rotates on its hinge, the rainy street shows through, light spills on the floor
+  // =========================================================================
+  const DOOR = { x: 16, y: 24, w: 54, h: 108 };       // the door leaf inside its frame (matches the baked counter art)
+  const _doorCache = new Map();
+  function doorArt(bg) {
+    if (_doorCache.has(bg)) return _doorCache.get(bg);
+    const leaf = makeCanvas(DOOR.w, DOOR.h); leaf.g.drawImage(bg, DOOR.x, DOOR.y, DOOR.w, DOOR.h, 0, 0, DOOR.w, DOOR.h);
+    // the street beyond the door: far city, wet cobbles, a gas lamp
+    const st = makeCanvas(DOOR.w, DOOR.h), g = st.g;
+    const sky = g.createLinearGradient(0, 0, 0, 60); sky.addColorStop(0, '#141022'); sky.addColorStop(1, '#3a2a40'); g.fillStyle = sky; g.fillRect(0, 0, DOOR.w, 70);
+    try { g.drawImage(buildCityView(DOOR.w, 56, state.day || 1, 91 + (state.day || 1), false), 0, 12); } catch (e) { /* ignore */ }
+    for (let y = 68; y < DOOR.h; y++) for (let x = 0; x < DOOR.w; x++) {
+      const k = (y - 68) / 40, brick = ((x + (Math.floor(y / 4) % 2) * 3) % 6 === 0) || (y % 4 === 0);
+      g.fillStyle = brick ? '#1a1420' : (k < 0.3 ? '#3a3040' : '#2a2230'); g.fillRect(x, y, 1, 1);
+    }
+    for (let i = 0; i < 18; i++) { g.fillStyle = 'rgba(170,190,230,0.25)'; g.fillRect((i * 13) % DOOR.w, 74 + (i * 7) % 30, 3, 1); }   // puddle glints
+    g.fillStyle = '#2a2430'; g.fillRect(40, 20, 2, 50); g.fillStyle = '#4c4959'; g.fillRect(37, 18, 8, 4);                  // gas lamp
+    const lg = g.createRadialGradient(41, 24, 1, 41, 24, 26); lg.addColorStop(0, 'rgba(255,214,140,0.8)'); lg.addColorStop(1, 'rgba(255,170,90,0)');
+    g.fillStyle = lg; g.fillRect(14, 0, 40, 60); g.fillStyle = '#fff1c0'; g.fillRect(39, 22, 4, 4);
+    const fog = g.createLinearGradient(0, 50, 0, DOOR.h); fog.addColorStop(0, 'rgba(120,110,140,0)'); fog.addColorStop(1, 'rgba(120,110,140,0.35)'); g.fillStyle = fog; g.fillRect(0, 50, DOOR.w, 58);
+    const art = { leaf: leaf.c, street: st.c };
+    _doorCache.set(bg, art); return art;
+  }
+  function drawDoorSwing(c, bg) {
+    const target = c.doorOpen ? 1 : 0;
+    c.doorAmt = c.doorAmt === undefined ? target : c.doorAmt;
+    const amt = c.doorAmt;
+    if (amt < 0.01) return;
+    const A = doorArt(bg), e = amt * amt * (3 - 2 * amt);                  // smoothstep
+    ctx.save(); ctx.beginPath(); ctx.rect(14, 20, 62, 101); ctx.clip();     // the counter top hides the bottom of the doorway
+    // the street seen through the opening (with rain streaks)
+    ctx.drawImage(A.street, DOOR.x, DOOR.y);
+    ctx.fillStyle = 'rgba(160,180,220,0.35)';
+    for (let i = 0; i < 10; i++) { const rx = DOOR.x + ((i * 17 + Math.floor(state.time * 90)) % DOOR.w), ry = DOOR.y + ((i * 29 + Math.floor(state.time * 140)) % 90); ctx.fillRect(rx, ry, 1, 4); }
+    // the leaf rotating towards the viewer on its left hinge: narrows, darkens, shows its thick edge
+    const w = Math.max(3, Math.round(DOOR.w * (1 - 0.9 * e)));
+    const lean = Math.round(4 * e);                                          // the far edge looks taller as it swings in
+    ctx.drawImage(A.leaf, 0, 0, DOOR.w, DOOR.h, DOOR.x, DOOR.y - lean, w, DOOR.h + lean * 2);
+    ctx.fillStyle = `rgba(10,8,16,${0.55 * e})`; ctx.fillRect(DOOR.x, DOOR.y - lean, w, DOOR.h + lean * 2);
+    const ex = DOOR.x + w, et = Math.max(1, Math.round(5 * e));
+    px(ctx, ex, DOOR.y - lean, PAL.ironDark, et, DOOR.h + lean * 2);
+    px(ctx, ex, DOOR.y - lean, PAL.ironHi, 1, DOOR.h + lean * 2);
+    px(ctx, ex + et, DOOR.y - lean + 2, '#0d0a12', 1, DOOR.h + lean * 2 - 4);
+    // warm/cool light from outside on the floor and the door frame
+    const spill = ctx.createLinearGradient(DOOR.x, 0, DOOR.x + 90, 0);
+    spill.addColorStop(0, `rgba(200,190,230,${0.18 * e})`); spill.addColorStop(1, 'rgba(200,190,230,0)');
+    ctx.fillStyle = spill; ctx.beginPath(); ctx.moveTo(DOOR.x + w, DOOR.y + DOOR.h); ctx.lineTo(DOOR.x + DOOR.w, DOOR.y + DOOR.h); ctx.lineTo(DOOR.x + DOOR.w + 40, 140); ctx.lineTo(DOOR.x + w, 140); ctx.closePath(); ctx.fill();
+    ctx.restore();
+    // props that stand on the counter in front of the door stay in front
+    const P = props2(); if (P.scale) ctx.drawImage(P.scale, 12, 100); if (P.gramophone) ctx.drawImage(P.gramophone, 50, 98);
+    // a soft wedge of street light across the counter top
+    const g2 = ctx.createLinearGradient(0, 121, 0, 134); g2.addColorStop(0, `rgba(200,190,230,${0.14 * e})`); g2.addColorStop(1, 'rgba(200,190,230,0)');
+    ctx.fillStyle = g2; ctx.fillRect(DOOR.x + w, 121, DOOR.w - w + 30, 13);
+  }
+  // ease the door every frame
+  const _updateDoor = update;
+  update = function (dt) { // eslint-disable-line no-func-assign
+    _updateDoor(dt);
+    const c = state.counter; if (!c) return;
+    const target = c.doorOpen ? 1 : 0;
+    if (c.doorAmt === undefined) c.doorAmt = target;
+    const sp = target > c.doorAmt ? 3.2 : 2.2;
+    c.doorAmt = target > c.doorAmt ? Math.min(target, c.doorAmt + dt * sp) : Math.max(target, c.doorAmt - dt * sp);
+    if (target === 0 && c._wasOpen && c.doorAmt === 0) { sfx.playThump && sfx.playThump(); }
+    c._wasOpen = c.doorAmt > 0;
+  };
+  // a creak as the door starts to move
+  Object.assign(sfx, { playCreak() { this.tone(180, 0.28, 'sawtooth', 0.018, 140); this.tone(260, 0.2, 'triangle', 0.015, 210, 0.06); } });
+  let _doorPrev = false;
+  setInterval(() => { const c = state.counter; if (!c) return; if (c.doorOpen && !_doorPrev) sfx.playCreak(); _doorPrev = !!c.doorOpen; }, 50);
+
+  // =========================================================================
   // 11. WORKBENCH DISPATCH (DAY 1-2 legacy handlers live above)
   // =========================================================================
   function handleWorkbenchClick(mx, my) {
@@ -10053,14 +10125,8 @@ body, button, input { -webkit-font-smoothing: none; -moz-osx-font-smoothing: gra
     ctx.fillStyle = 'rgba(255,255,255,0.05)';
     ctx.beginPath(); ctx.moveTo(116, 26); ctx.lineTo(132, 26); ctx.lineTo(116, 60); ctx.closePath(); ctx.fill();
 
-    // Open door dark recess
-    if (c.doorOpen) {
-      px(ctx, 18, 26, '#120d1a', 50, 102);
-      px(ctx, 64, 26, PAL.ironMid, 6, 102); px(ctx, 64, 26, PAL.ironHi, 1, 102);
-      const dg = ctx.createLinearGradient(18, 0, 68, 0);
-      dg.addColorStop(0, 'rgba(255,170,90,0.25)'); dg.addColorStop(1, 'rgba(255,170,90,0)');
-      ctx.fillStyle = dg; ctx.fillRect(18, 26, 50, 102);
-    }
+    // Door: swings open on its hinge, showing the street outside
+    drawDoorSwing(c, bg);
 
     // Clock pendulum swing
     const pendX = 271 + Math.round(Math.sin(state.time * 3.5) * 4);
