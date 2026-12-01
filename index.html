@@ -8088,8 +8088,9 @@ body, button, input { -webkit-font-smoothing: none; -moz-osx-font-smoothing: gra
   });
 
   // ---- Nora's story scenes (Act I: 2, 4, 5 · Act II: 8, 13) ----------------------------------------------------------
-  mkJobDev(26, '배급표 천공기', 'TICKET PUNCH', ['bolts', 'sequence', 'align']);
+  mkJobDev(26, '배급표 천공기', 'TICKET PUNCH', ['bolts', 'sliders', 'align']);
   FEES[26] = 9;
+  for (const d of Object.values(DEV)) if (d && d.steps) d.steps = d.steps.filter(Boolean);
   const pickA = (aff, o) => ({ ...o, noAff: true, onPick: () => { if (aff) addAff('nora', aff); o.onPick(); } });
   Object.assign(ENC, {
     nora2: {
