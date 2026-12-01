@@ -1,0 +1,17 @@
+{
+  "name": "그래서 우리는 고친다",
+  "short_name": "우리는 고친다",
+  "description": "보일러력 104년, 녹슨 경계의 마지막 수리공 이야기",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "landscape",
+  "background_color": "#0d0a12",
+  "theme_color": "#0d0a12",
+  "lang": "ko",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
